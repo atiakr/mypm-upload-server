@@ -1,0 +1,84 @@
+# MyPM 업로드 서버
+
+디스코드 봇 `/첨부` 기능의 **외부 업로드 서버** 구현체입니다.
+사내 서버 등 원하는 곳에 컨테이너로 띄우고, MyPM 웹의
+**조직 설정 > 디스코드 연동 > 외부 업로드 서버**에 업로드 URL을 등록하면
+`/첨부` 파일이 이 서버에 저장됩니다.
+
+스펙: `ws-admin-bot` 레포의 `docs/external-upload-server.md`
+
+## 실행 (Docker)
+
+```bash
+git clone https://github.com/atiakr/mypm-upload-server.git
+cd mypm-upload-server
+
+# 1) 환경 설정
+cp .env.example .env
+#    PUBLIC_BASE_URL, UPLOAD_SECRET(권장) 수정
+
+# 2-a) GHCR 이미지로 실행 (빌드 불필요, 권장)
+docker compose pull && docker compose up -d
+
+# 2-b) 또는 소스에서 직접 빌드
+docker compose up -d --build
+
+# 3) 확인
+curl http://localhost:9000/health
+```
+
+미리 빌드된 이미지는 `ghcr.io/atiakr/mypm-upload-server:latest`로 퍼블리시됩니다
+(main 브랜치 push 시 GitHub Actions가 자동 빌드).
+
+파일은 `upload_data` 도커 볼륨(`/data`)에 저장됩니다.
+
+## HTTPS (필수)
+
+봇 업로드 페이지가 https라서 업로드 URL도 **반드시 https**여야 합니다
+(http면 브라우저가 mixed content로 차단). nginx 등 리버스 프록시 뒤에 두고
+`PUBLIC_BASE_URL`에 그 공개 주소를 넣으세요.
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name files.example.com;
+    # ssl_certificate ...;
+
+    client_max_body_size 0;          # 프록시 자체 용량 제한 해제
+    location / {
+        proxy_pass http://127.0.0.1:9000;
+        proxy_request_buffering off; # 대용량 스트리밍
+    }
+}
+```
+
+## MyPM에 등록
+
+`UPLOAD_SECRET`을 설정했다면 시크릿을 포함한 전체 URL을 등록합니다:
+
+```
+https://files.example.com/upload/<UPLOAD_SECRET>
+```
+
+시크릿이 없으면 `https://files.example.com/upload`.
+
+## 환경변수
+
+| 변수 | 기본값 | 설명 |
+|---|---|---|
+| `PUBLIC_BASE_URL` | `http://localhost:9000` | 다운로드/미리보기 링크 생성용 공개 주소 (**https**) |
+| `ALLOWED_ORIGIN` | `https://files.mypm.kr` | CORS 허용 origin (봇 업로드 페이지) |
+| `UPLOAD_SECRET` | (없음) | 설정 시 업로드 경로가 `/upload/<시크릿>` 이 됨 (권장) |
+| `MAX_FILE_SIZE` | `0` (무제한) | 최대 파일 크기(바이트) |
+| `FILE_TTL_DAYS` | `0` (영구) | 보관 일수. 초과 시 매시간 정리 |
+| `DATA_DIR` | `data` (컨테이너: `/data`) | 파일 저장 경로 |
+| `PORT` | `9000` | 리슨 포트 |
+
+## 엔드포인트
+
+| 경로 | 설명 |
+|---|---|
+| `POST /upload[/<시크릿>]` | 파일 업로드 (multipart, 필드 `file`) |
+| `GET /d/:token` | 다운로드 (한글 파일명 지원) |
+| `GET /p/:token` | 이미지 미리보기 (인라인) |
+| `GET /health` | 헬스체크 |

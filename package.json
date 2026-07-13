@@ -1,0 +1,22 @@
+{
+  "name": "mypm-upload-server",
+  "version": "1.0.0",
+  "description": "MyPM /첨부 외부 업로드 서버 (업로드/다운로드/미리보기)",
+  "main": "dist/index.js",
+  "scripts": {
+    "build": "tsc",
+    "start": "node dist/index.js",
+    "dev": "tsc && node dist/index.js"
+  },
+  "dependencies": {
+    "dotenv": "^17.2.3",
+    "express": "^5.1.0",
+    "multer": "^2.0.1"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.5",
+    "@types/multer": "^1.4.12",
+    "@types/node": "^22.10.2",
+    "typescript": "^5.5.3"
+  }
+}
