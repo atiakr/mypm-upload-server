@@ -1,0 +1,35 @@
+services:
+  upload-server:
+    image: ghcr.io/atiakr/mypm-upload-server:latest
+    container_name: mypm-upload-server
+    environment:
+      # 공개 주소는 DOMAIN/PUBLIC_PORT로부터 자동 구성된다
+      PUBLIC_BASE_URL: https://${DOMAIN}:${PUBLIC_PORT:-14000}
+      ALLOWED_ORIGIN: ${ALLOWED_ORIGIN:-https://files.mypm.kr}
+      UPLOAD_SECRET: ${UPLOAD_SECRET:-}
+      MAX_FILE_SIZE: ${MAX_FILE_SIZE:-0}
+      FILE_TTL_DAYS: ${FILE_TTL_DAYS:-0}
+      TZ: Asia/Seoul
+    volumes:
+      - upload_data:/data
+    restart: unless-stopped
+    # 포트를 열지 않는다 — 외부 접근은 nginx(https)로만
+
+  nginx:
+    image: nginx:alpine
+    container_name: mypm-upload-nginx
+    ports:
+      - "${PUBLIC_PORT:-14000}:${PUBLIC_PORT:-14000}"
+    environment:
+      DOMAIN: ${DOMAIN}
+      PUBLIC_PORT: ${PUBLIC_PORT:-14000}
+    volumes:
+      # *.template 파일의 ${DOMAIN}/${PUBLIC_PORT}가 기동 시 치환된다 (nginx 공식 이미지 기능)
+      - ./nginx/templates:/etc/nginx/templates:ro
+      - ./certbot/conf:/etc/letsencrypt:ro
+    depends_on:
+      - upload-server
+    restart: unless-stopped
+
+volumes:
+  upload_data:

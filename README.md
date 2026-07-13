@@ -46,6 +46,10 @@ docker compose up -d --build
 (http면 브라우저가 mixed content로 차단). nginx 등 리버스 프록시 뒤에 두고
 `PUBLIC_BASE_URL`에 그 공개 주소를 넣으세요.
 
+> nginx 설정을 직접 만들기 번거로우면 **nginx 포함 일체형 번들**
+> [`deploy/https/`](deploy/https/)를 쓰세요 — compose 하나로 TLS 종단까지 해결되며,
+> 인증서 발급(DNS-01) 절차도 그 README에 단계별로 정리돼 있습니다.
+
 ```nginx
 server {
     listen 443 ssl;
