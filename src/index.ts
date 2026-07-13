@@ -16,7 +16,7 @@ const PUBLIC_BASE_URL = (
 const ALLOWED_ORIGIN = process.env.ALLOWED_ORIGIN || 'https://files.mypm.kr';
 // 파일 저장 디렉토리 (컨테이너에서는 볼륨 마운트)
 const DATA_DIR = path.resolve(process.env.DATA_DIR || 'data');
-// 업로드 경로 시크릿 — 설정 시 업로드 엔드포인트가 /upload/<시크릿> 이 된다
+// 업로드 경로 시크릿 — 설정 시 업로드 엔드포인트가 /mypm/upload/<시크릿> 이 된다
 const UPLOAD_SECRET = (process.env.UPLOAD_SECRET || '').trim();
 // 최대 파일 크기(바이트), 0이면 무제한
 const MAX_FILE_SIZE = parseInt(process.env.MAX_FILE_SIZE || '0', 10);
@@ -83,7 +83,7 @@ const app = express();
 app.disable('x-powered-by');
 
 // CORS — 업로드 엔드포인트는 봇 업로드 페이지(브라우저)에서 직접 호출된다
-app.use('/upload', (req: Request, res: Response, next: NextFunction) => {
+app.use('/mypm/upload', (req: Request, res: Response, next: NextFunction) => {
   res.set('Access-Control-Allow-Origin', ALLOWED_ORIGIN);
   res.set('Access-Control-Allow-Methods', 'POST, OPTIONS');
   res.set('Access-Control-Max-Age', '86400');
@@ -95,7 +95,7 @@ app.use('/upload', (req: Request, res: Response, next: NextFunction) => {
 });
 
 // ===== 업로드 =====
-const uploadPath = UPLOAD_SECRET ? `/upload/${UPLOAD_SECRET}` : '/upload';
+const uploadPath = UPLOAD_SECRET ? `/mypm/upload/${UPLOAD_SECRET}` : '/mypm/upload';
 
 app.post(uploadPath, (req: Request, res: Response) => {
   upload.single('file')(req, res, (err: unknown) => {
@@ -134,10 +134,10 @@ app.post(uploadPath, (req: Request, res: Response) => {
       const isImage = meta.type.startsWith('image/');
       res.json({
         ok: true,
-        downloadUrl: `${PUBLIC_BASE_URL}/d/${token}`,
+        downloadUrl: `${PUBLIC_BASE_URL}/mypm/download/${token}`,
         fileName: name,
         size: file.size,
-        previewUrl: isImage ? `${PUBLIC_BASE_URL}/p/${token}` : undefined,
+        previewUrl: isImage ? `${PUBLIC_BASE_URL}/mypm/preview/${token}` : undefined,
       });
       console.log(`[업로드] ${name} (${humanFileSize(file.size)}) -> ${token}`);
     } catch (error) {
@@ -148,10 +148,10 @@ app.post(uploadPath, (req: Request, res: Response) => {
   });
 });
 
-// 시크릿이 설정된 경우, 시크릿 없는 /upload 호출은 안내 없이 404 (경로 노출 방지)
+// 시크릿이 설정된 경우, 시크릿 없는 /mypm/upload 호출은 안내 없이 404 (경로 노출 방지)
 
 // ===== 다운로드 =====
-app.get('/d/:token', (req: Request, res: Response) => {
+app.get('/mypm/download/:token', (req: Request, res: Response) => {
   const meta = loadMeta(String(req.params.token));
   const filePath = meta ? path.join(DATA_DIR, meta.storedName) : null;
   if (!meta || !filePath || !fs.existsSync(filePath)) {
@@ -166,7 +166,7 @@ app.get('/d/:token', (req: Request, res: Response) => {
 });
 
 // ===== 미리보기 (이미지 인라인) =====
-app.get('/p/:token', (req: Request, res: Response) => {
+app.get('/mypm/preview/:token', (req: Request, res: Response) => {
   const meta = loadMeta(String(req.params.token));
   const filePath = meta ? path.join(DATA_DIR, meta.storedName) : null;
   if (!meta || !filePath || !meta.type.startsWith('image/') || !fs.existsSync(filePath)) {
@@ -178,7 +178,7 @@ app.get('/p/:token', (req: Request, res: Response) => {
 });
 
 // ===== 헬스체크 =====
-app.get('/health', (_req: Request, res: Response) => {
+app.get(['/health', '/mypm/health'], (_req: Request, res: Response) => {
   res.json({ status: 'ok' });
 });
 

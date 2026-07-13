@@ -53,7 +53,10 @@ server {
     # ssl_certificate ...;
 
     client_max_body_size 0;          # 프록시 자체 용량 제한 해제
-    location / {
+
+    # 모든 엔드포인트가 /mypm/ 아래에 있어 도메인을 다른 서비스와
+    # 공유해도 이 location 하나로 라우팅됩니다. (전용 도메인이면 location / 도 무방)
+    location /mypm/ {
         proxy_pass http://127.0.0.1:9000;
         proxy_request_buffering off; # 대용량 스트리밍
     }
@@ -65,10 +68,10 @@ server {
 `UPLOAD_SECRET`을 설정했다면 시크릿을 포함한 전체 URL을 등록합니다:
 
 ```
-https://files.example.com/upload/<UPLOAD_SECRET>
+https://files.example.com/mypm/upload/<UPLOAD_SECRET>
 ```
 
-시크릿이 없으면 `https://files.example.com/upload`.
+시크릿이 없으면 `https://files.example.com/mypm/upload`.
 
 ## 환경변수
 
@@ -86,7 +89,7 @@ https://files.example.com/upload/<UPLOAD_SECRET>
 
 | 경로 | 설명 |
 |---|---|
-| `POST /upload[/<시크릿>]` | 파일 업로드 (multipart, 필드 `file`) |
-| `GET /d/:token` | 다운로드 (한글 파일명 지원) |
-| `GET /p/:token` | 이미지 미리보기 (인라인) |
-| `GET /health` | 헬스체크 |
+| `POST /mypm/upload[/<시크릿>]` | 파일 업로드 (multipart, 필드 `file`) |
+| `GET /mypm/download/:token` | 다운로드 (한글 파일명 지원) |
+| `GET /mypm/preview/:token` | 이미지 미리보기 (인라인) |
+| `GET /health` (= `/mypm/health`) | 헬스체크 |

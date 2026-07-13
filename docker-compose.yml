@@ -10,7 +10,7 @@ services:
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-https://files.example.com}
       # 봇 업로드 페이지 origin (기본값 그대로 사용)
       ALLOWED_ORIGIN: ${ALLOWED_ORIGIN:-https://files.mypm.kr}
-      # 업로드 경로 시크릿 — 설정 시 업로드 URL이 /upload/<시크릿> 이 됨 (권장)
+      # 업로드 경로 시크릿 — 설정 시 업로드 URL이 /mypm/upload/<시크릿> 이 됨 (권장)
       UPLOAD_SECRET: ${UPLOAD_SECRET:-}
       # 최대 파일 크기(바이트), 0 = 무제한
       MAX_FILE_SIZE: ${MAX_FILE_SIZE:-0}
