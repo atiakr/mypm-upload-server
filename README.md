@@ -7,28 +7,36 @@
 
 스펙: `ws-admin-bot` 레포의 `docs/external-upload-server.md`
 
-## 실행 (Docker)
+## 설치 (권장 — GHCR 이미지, clone 불필요)
+
+미리 빌드된 이미지가 `ghcr.io/atiakr/mypm-upload-server:latest`로 퍼블리시되므로
+compose 파일과 환경 파일만 받으면 됩니다:
 
 ```bash
-git clone https://github.com/atiakr/mypm-upload-server.git
-cd mypm-upload-server
+mkdir upload-server && cd upload-server
 
-# 1) 환경 설정
-cp .env.example .env
-#    PUBLIC_BASE_URL, UPLOAD_SECRET(권장) 수정
+# 1) compose + 환경 파일 다운로드
+curl -fsSLO https://raw.githubusercontent.com/atiakr/mypm-upload-server/main/docker-compose.yml
+curl -fsSL  https://raw.githubusercontent.com/atiakr/mypm-upload-server/main/.env.example -o .env
+#    .env에서 PUBLIC_BASE_URL, UPLOAD_SECRET(권장) 수정
 
-# 2-a) GHCR 이미지로 실행 (빌드 불필요, 권장)
+# 2) 실행
 docker compose pull && docker compose up -d
-
-# 2-b) 또는 소스에서 직접 빌드
-docker compose up -d --build
 
 # 3) 확인
 curl http://localhost:9000/health
 ```
 
-미리 빌드된 이미지는 `ghcr.io/atiakr/mypm-upload-server:latest`로 퍼블리시됩니다
-(main 브랜치 push 시 GitHub Actions가 자동 빌드).
+## 설치 (소스 빌드)
+
+이미지를 직접 빌드하려면 clone 후:
+
+```bash
+git clone https://github.com/atiakr/mypm-upload-server.git
+cd mypm-upload-server
+cp .env.example .env    # PUBLIC_BASE_URL, UPLOAD_SECRET 수정
+docker compose up -d --build
+```
 
 파일은 `upload_data` 도커 볼륨(`/data`)에 저장됩니다.
 
