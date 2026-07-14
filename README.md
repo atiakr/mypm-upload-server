@@ -86,8 +86,23 @@ https://files.example.com/mypm/upload/<UPLOAD_SECRET>
 | `UPLOAD_SECRET` | (없음) | 설정 시 업로드 경로가 `/upload/<시크릿>` 이 됨 (권장) |
 | `MAX_FILE_SIZE` | `0` (무제한) | 최대 파일 크기(바이트) |
 | `FILE_TTL_DAYS` | `0` (영구) | 보관 일수. 초과 시 매시간 정리 |
+| `STORE_FILENAME` | `token` | 저장 파일명 방식. `token`(랜덤) 또는 `original`(원본명 그대로) |
 | `DATA_DIR` | `data` (컨테이너: `/data`) | 파일 저장 경로 |
 | `PORT` | `9000` | 리슨 포트 |
+
+### 저장 구조
+
+봇이 업로드 시 `guildId`/`channelId`(멀티파트 필드)를 함께 보내면 파일이
+**`<guildId>/<channelId>/` 폴더로 분리 저장**됩니다 (값이 없으면 평면 저장).
+파일명은 `STORE_FILENAME`에 따라 결정됩니다:
+
+- `token`(기본): `<랜덤토큰>.ext` — 충돌·특수문자 걱정 없음
+- `original`: 원본 파일명 그대로(sanitize 후). 같은 폴더에 동명 파일이 있으면
+  확장자 앞에 짧은 토큰을 붙여 구분 (`보고서.txt` → `보고서-a1b2c3.txt`)
+
+메타데이터(`<토큰>.meta.json`)는 `DATA_DIR` 루트에 평면으로 두어 토큰 단건
+조회를 빠르게 유지하고, 다운로드/미리보기 조회 키는 두 방식 모두 **토큰**이라
+저장 파일명이 무엇이든 안전합니다.
 
 ## 엔드포인트
 

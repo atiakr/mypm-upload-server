@@ -9,6 +9,7 @@ services:
       UPLOAD_SECRET: ${UPLOAD_SECRET:-}
       MAX_FILE_SIZE: ${MAX_FILE_SIZE:-0}
       FILE_TTL_DAYS: ${FILE_TTL_DAYS:-0}
+      STORE_FILENAME: ${STORE_FILENAME:-token}
       TZ: Asia/Seoul
     volumes:
       - upload_data:/data
