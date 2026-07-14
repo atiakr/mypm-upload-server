@@ -22,6 +22,11 @@ const UPLOAD_SECRET = (process.env.UPLOAD_SECRET || '').trim();
 const MAX_FILE_SIZE = parseInt(process.env.MAX_FILE_SIZE || '0', 10);
 // 파일 보관 일수, 0이면 영구 보관
 const FILE_TTL_DAYS = parseInt(process.env.FILE_TTL_DAYS || '0', 10);
+// 저장 파일명 방식: 'token'(랜덤, 기본) | 'original'(원본 파일명 그대로, sanitize 후)
+const STORE_FILENAME =
+  (process.env.STORE_FILENAME || 'token').trim().toLowerCase() === 'original'
+    ? 'original'
+    : 'token';
 
 fs.mkdirSync(DATA_DIR, { recursive: true });
 
@@ -31,8 +36,10 @@ interface FileMeta {
   name: string; // 원본 파일명 (UTF-8)
   type: string; // MIME 타입
   size: number;
-  storedName: string; // DATA_DIR 내 실제 파일명
+  storedName: string; // DATA_DIR 기준 상대 경로 (계층 저장 시 <guildId>/<channelId>/<token>.ext)
   uploadedAt: string; // ISO 8601
+  guildId?: string; // 업로드 출처 길드 ID (봇이 전달, 선택)
+  channelId?: string; // 업로드 출처 채널 ID (봇이 전달, 선택)
 }
 
 const metaPath = (token: string) => path.join(DATA_DIR, `${token}.meta.json`);
@@ -63,13 +70,58 @@ function safeExt(originalName: string): string {
   return /^\.[A-Za-z0-9]{1,10}$/.test(ext) ? ext.toLowerCase() : '';
 }
 
+// 경로 세그먼트(길드/채널 ID) 안전화 — 영숫자만 허용 (경로 조작·유니코드 방지)
+function safeSegment(v: unknown): string | null {
+  return typeof v === 'string' && /^[A-Za-z0-9]{1,20}$/.test(v) ? v : null;
+}
+
+// 원본 파일명 안전화 — basename만, 경로 구분자·제어문자·선행 점 제거, 길이 제한
+function sanitizeStoredName(name: string): string {
+  const base = path
+    .basename(name)
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\x00-\x1f<>:"/\\|?*]/g, '') // 위험/예약 문자 제거
+    .replace(/^\.+/, '') // 선행 점(숨김/상대경로) 제거
+    .trim();
+  return (base || 'file').slice(0, 180);
+}
+
+// req.body에서 길드/채널 세그먼트를 뽑아 상대 저장 디렉토리를 결정 (없으면 평면)
+function resolveRelDir(req: Request): string {
+  const g = safeSegment((req.body as Record<string, unknown>)?.guildId);
+  const c = safeSegment((req.body as Record<string, unknown>)?.channelId);
+  return g && c ? path.join(g, c) : '';
+}
+
 // ===== 업로드 저장소 =====
 const storage = multer.diskStorage({
-  destination: DATA_DIR,
+  destination: (req, _file, cb) => {
+    // guildId/channelId는 file 파트보다 먼저 전송되어야 여기서 읽힌다
+    const relDir = resolveRelDir(req as Request);
+    (req as Request & { relDir: string }).relDir = relDir;
+    const absDir = path.join(DATA_DIR, relDir);
+    fs.mkdir(absDir, { recursive: true }, (err) => cb(err, absDir));
+  },
   filename: (req, file, cb) => {
     const token = crypto.randomBytes(12).toString('base64url');
     (req as Request & { fileToken: string }).fileToken = token;
-    cb(null, token + safeExt(file.originalname));
+    const ext = safeExt(file.originalname);
+
+    if (STORE_FILENAME === 'original') {
+      const relDir = (req as Request & { relDir: string }).relDir || '';
+      const dir = path.join(DATA_DIR, relDir);
+      const clean = sanitizeStoredName(decodeOriginalName(file.originalname));
+      // 같은 폴더 내 이름 충돌 시 토큰 일부를 확장자 앞에 붙여 유일성 보장
+      let candidate = clean;
+      if (fs.existsSync(path.join(dir, candidate))) {
+        const cExt = path.extname(clean);
+        candidate = `${clean.slice(0, clean.length - cExt.length)}-${token.slice(0, 6)}${cExt}`;
+      }
+      cb(null, candidate);
+      return;
+    }
+
+    cb(null, token + ext);
   },
 });
 
@@ -121,13 +173,19 @@ app.post(uploadPath, (req: Request, res: Response) => {
     try {
       const token = (req as Request & { fileToken: string }).fileToken;
       const name = decodeOriginalName(file.originalname);
+      // file.path(절대경로)를 DATA_DIR 기준 상대경로로 — 평면/계층 모두 자동 처리
+      const storedName = path.relative(DATA_DIR, file.path);
+      const guildId = safeSegment((req.body as Record<string, unknown>)?.guildId);
+      const channelId = safeSegment((req.body as Record<string, unknown>)?.channelId);
       const meta: FileMeta = {
         token,
         name,
         type: file.mimetype || 'application/octet-stream',
         size: file.size,
-        storedName: file.filename,
+        storedName,
         uploadedAt: new Date().toISOString(),
+        ...(guildId ? { guildId } : {}),
+        ...(channelId ? { channelId } : {}),
       };
       saveMeta(meta);
 
@@ -150,10 +208,32 @@ app.post(uploadPath, (req: Request, res: Response) => {
 
 // 시크릿이 설정된 경우, 시크릿 없는 /mypm/upload 호출은 안내 없이 404 (경로 노출 방지)
 
+// storedName(상대경로)을 DATA_DIR 내부로 한정해 절대경로로 변환 (경로 이탈 방어)
+function resolveStored(storedName: string): string | null {
+  const root = path.resolve(DATA_DIR);
+  const resolved = path.resolve(root, storedName);
+  if (resolved !== root && !resolved.startsWith(root + path.sep)) return null;
+  return resolved;
+}
+
+// 파일 삭제 후 비게 된 <guildId>/<channelId> 폴더를 DATA_DIR 위쪽으로 정리 (best-effort)
+function removeEmptyDirs(dir: string): void {
+  const root = path.resolve(DATA_DIR);
+  let cur = path.resolve(dir);
+  while (cur !== root && cur.startsWith(root + path.sep)) {
+    try {
+      fs.rmdirSync(cur); // 비어있지 않으면 예외 → 중단
+    } catch {
+      break;
+    }
+    cur = path.dirname(cur);
+  }
+}
+
 // ===== 다운로드 =====
 app.get('/mypm/download/:token', (req: Request, res: Response) => {
   const meta = loadMeta(String(req.params.token));
-  const filePath = meta ? path.join(DATA_DIR, meta.storedName) : null;
+  const filePath = meta ? resolveStored(meta.storedName) : null;
   if (!meta || !filePath || !fs.existsSync(filePath)) {
     res
       .status(410)
@@ -168,7 +248,7 @@ app.get('/mypm/download/:token', (req: Request, res: Response) => {
 // ===== 미리보기 (이미지 인라인) =====
 app.get('/mypm/preview/:token', (req: Request, res: Response) => {
   const meta = loadMeta(String(req.params.token));
-  const filePath = meta ? path.join(DATA_DIR, meta.storedName) : null;
+  const filePath = meta ? resolveStored(meta.storedName) : null;
   if (!meta || !filePath || !meta.type.startsWith('image/') || !fs.existsSync(filePath)) {
     res.sendStatus(404);
     return;
@@ -194,7 +274,15 @@ function cleanupExpiredFiles(): void {
         fs.readFileSync(path.join(DATA_DIR, entry), 'utf8'),
       ) as FileMeta;
       if (new Date(meta.uploadedAt).getTime() < cutoff) {
-        fs.unlinkSync(path.join(DATA_DIR, meta.storedName));
+        const stored = resolveStored(meta.storedName);
+        if (stored) {
+          try {
+            fs.unlinkSync(stored);
+          } catch {
+            // 파일이 이미 없어도 메타는 계속 삭제
+          }
+          removeEmptyDirs(path.dirname(stored));
+        }
         fs.unlinkSync(path.join(DATA_DIR, entry));
         removed++;
       }
