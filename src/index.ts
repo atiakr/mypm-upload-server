@@ -38,6 +38,7 @@ interface FileMeta {
   size: number;
   storedName: string; // DATA_DIR 기준 상대 경로 (계층 저장 시 <guildId>/<channelId>/<token>.ext)
   uploadedAt: string; // ISO 8601
+  deleteKey?: string; // 삭제 키 — deleteUrl에 포함되며 이 값이 일치해야 삭제 허용
   guildId?: string; // 업로드 출처 길드 ID (봇이 전달, 선택)
   channelId?: string; // 업로드 출처 채널 ID (봇이 전달, 선택)
 }
@@ -177,6 +178,8 @@ app.post(uploadPath, (req: Request, res: Response) => {
       const storedName = path.relative(DATA_DIR, file.path);
       const guildId = safeSegment((req.body as Record<string, unknown>)?.guildId);
       const channelId = safeSegment((req.body as Record<string, unknown>)?.channelId);
+      // 삭제 키는 토큰과 별개로 발급해, 다운로드 링크만 아는 사람은 삭제할 수 없게 한다
+      const deleteKey = crypto.randomBytes(16).toString('base64url');
       const meta: FileMeta = {
         token,
         name,
@@ -184,6 +187,7 @@ app.post(uploadPath, (req: Request, res: Response) => {
         size: file.size,
         storedName,
         uploadedAt: new Date().toISOString(),
+        deleteKey,
         ...(guildId ? { guildId } : {}),
         ...(channelId ? { channelId } : {}),
       };
@@ -196,6 +200,7 @@ app.post(uploadPath, (req: Request, res: Response) => {
         fileName: name,
         size: file.size,
         previewUrl: isImage ? `${PUBLIC_BASE_URL}/mypm/preview/${token}` : undefined,
+        deleteUrl: `${PUBLIC_BASE_URL}/mypm/delete/${token}/${deleteKey}`,
       });
       console.log(`[업로드] ${name} (${humanFileSize(file.size)}) -> ${token}`);
     } catch (error) {
@@ -229,6 +234,50 @@ function removeEmptyDirs(dir: string): void {
     cur = path.dirname(cur);
   }
 }
+
+// 파일 본체 + 메타를 함께 제거 (본체가 이미 없어도 메타는 지운다)
+function removeStoredFile(meta: FileMeta): void {
+  const stored = resolveStored(meta.storedName);
+  if (stored) {
+    try {
+      fs.unlinkSync(stored);
+    } catch {
+      // 파일이 이미 없어도 메타는 계속 삭제
+    }
+    removeEmptyDirs(path.dirname(stored));
+  }
+  fs.unlinkSync(metaPath(meta.token));
+}
+
+// ===== 삭제 =====
+// 봇이 디스코드 카드의 삭제 버튼 처리 중 서버 간 호출한다.
+// 업로드 응답의 deleteUrl에 담긴 파일별 삭제 키가 일치해야 한다.
+app.delete('/mypm/delete/:token/:key', (req: Request, res: Response) => {
+  const meta = loadMeta(String(req.params.token));
+  if (!meta) {
+    // 이미 지워졌거나 없는 파일 — 호출 측은 삭제 완료로 간주해도 된다
+    res.status(404).json({ ok: false, error: '파일을 찾을 수 없습니다.' });
+    return;
+  }
+  const given = Buffer.from(String(req.params.key));
+  const expected = Buffer.from(meta.deleteKey || '');
+  if (
+    !meta.deleteKey ||
+    given.length !== expected.length ||
+    !crypto.timingSafeEqual(given, expected)
+  ) {
+    res.status(403).json({ ok: false, error: '삭제 권한이 없습니다.' });
+    return;
+  }
+  try {
+    removeStoredFile(meta);
+    console.log(`[삭제] ${meta.name} (${meta.token})`);
+    res.json({ ok: true });
+  } catch (error) {
+    console.error('삭제 오류:', error);
+    res.status(500).json({ ok: false, error: '삭제 처리 중 오류가 발생했습니다.' });
+  }
+});
 
 // ===== 다운로드 =====
 app.get('/mypm/download/:token', (req: Request, res: Response) => {
@@ -274,16 +323,7 @@ function cleanupExpiredFiles(): void {
         fs.readFileSync(path.join(DATA_DIR, entry), 'utf8'),
       ) as FileMeta;
       if (new Date(meta.uploadedAt).getTime() < cutoff) {
-        const stored = resolveStored(meta.storedName);
-        if (stored) {
-          try {
-            fs.unlinkSync(stored);
-          } catch {
-            // 파일이 이미 없어도 메타는 계속 삭제
-          }
-          removeEmptyDirs(path.dirname(stored));
-        }
-        fs.unlinkSync(path.join(DATA_DIR, entry));
+        removeStoredFile(meta);
         removed++;
       }
     } catch {

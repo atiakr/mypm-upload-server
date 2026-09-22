@@ -104,6 +104,13 @@ https://files.example.com/mypm/upload/<UPLOAD_SECRET>
 조회를 빠르게 유지하고, 다운로드/미리보기 조회 키는 두 방식 모두 **토큰**이라
 저장 파일명이 무엇이든 안전합니다.
 
+### 삭제
+
+업로드 응답에 파일별 삭제 키가 포함된 `deleteUrl`을 함께 돌려줍니다. 디스코드
+카드의 🗑 버튼을 누르면 봇이 이 URL로 `DELETE` 요청을 보내 파일 본체와 메타를
+지웁니다. 삭제 키는 다운로드 토큰과 별도로 발급되므로 다운로드 링크만으로는
+삭제할 수 없습니다.
+
 ## 엔드포인트
 
 | 경로 | 설명 |
@@ -111,4 +118,5 @@ https://files.example.com/mypm/upload/<UPLOAD_SECRET>
 | `POST /mypm/upload[/<시크릿>]` | 파일 업로드 (multipart, 필드 `file`) |
 | `GET /mypm/download/:token` | 다운로드 (한글 파일명 지원) |
 | `GET /mypm/preview/:token` | 이미지 미리보기 (인라인) |
+| `DELETE /mypm/delete/:token/:key` | 파일 삭제 (업로드 응답의 `deleteUrl`, 봇이 서버 간 호출) |
 | `GET /health` (= `/mypm/health`) | 헬스체크 |
