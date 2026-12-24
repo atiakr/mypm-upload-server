@@ -3,3 +3,5 @@ dist/
 data/
 .env
 .omc/
+deploy/https/secrets/
+deploy/https/certbot/
